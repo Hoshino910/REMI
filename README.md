@@ -63,6 +63,16 @@ The built DSH plugin entry is:
 packages/dsh-adapter/dist/index.js
 ```
 
+For a local overlay with absolute paths, without editing the Windows placeholders in the examples:
+
+```powershell
+pnpm setup:dsh
+pnpm doctor:dsh
+dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
+```
+
+`setup:dsh` builds the plugin and writes the patch, SQLite file, and telemetry under the ignored `.dsh-memory/` directory. `doctor:dsh` reports whether the plugin files, patch, and `DEEPSEEK_API_KEY` are present. It does not print the key. The headless profile still needs that key in the launching environment.
+
 ## Add REMI to DeepSeek Harness
 
 Two configuration examples are included:

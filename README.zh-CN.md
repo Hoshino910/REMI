@@ -62,6 +62,16 @@ pnpm typecheck
 pnpm test
 ```
 
+本机接入可以先生成带绝对路径的 overlay，不必手改示例里的 Windows 占位路径：
+
+```powershell
+pnpm setup:dsh
+pnpm doctor:dsh
+dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
+```
+
+`setup:dsh` 会构建插件，并把 patch、SQLite 和 telemetry 写到已被忽略的 `.dsh-memory/`。`doctor:dsh` 只报告插件文件、patch 和 `DEEPSEEK_API_KEY` 是否存在，不打印密钥。headless profile 仍要求启动环境里已有该密钥。
+
 构建后的 DSH 插件入口位于：
 
 ```text

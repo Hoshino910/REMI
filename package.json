@@ -19,7 +19,9 @@
     "validate:offline": "pnpm test && pnpm typecheck && pnpm benchmark:graph",
     "validate:plan": "node packages/benchmark/dist/validation-cli.js plan",
     "validate:score": "node packages/benchmark/dist/validation-cli.js score",
-    "validate:local": "node packages/benchmark/scripts/run-paired-validation.mjs"
+    "validate:local": "node packages/benchmark/scripts/run-paired-validation.mjs",
+    "setup:dsh": "pnpm build && node scripts/setup-dsh.mjs",
+    "doctor:dsh": "node scripts/setup-dsh.mjs --check"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
