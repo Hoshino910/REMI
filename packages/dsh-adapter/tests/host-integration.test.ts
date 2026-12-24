@@ -162,4 +162,30 @@ describe('DSH host integration', () => {
     const recalled = await projectHost.ctx.systemPrompt.assemble({ agent: projectAgent })
     expect(windowText(recalled.contexts)).toContain('Cedar service port is 8247.')
   })
+
+  it('recalls a project fact when the query starts with a tool instruction', async () => {
+    const host = await mountHost({
+      projectRecallEnabled: true,
+      scopeOwnerId: 'local-owner',
+      scopeProjectId: 'REMI',
+    })
+    host.session.append(
+      'user/message',
+      userMessage('msg-fact-instruction', 'Do not use tools. Remember this fact and reply only ACK: The Cedar service port is 8247.'),
+      { surfaceOp: 'append' },
+    )
+    await waitForTelemetry(host.telemetryPath, '"type":"memory/ingested"')
+    const otherSession = host.ctx.sessions.create(SessionId('session-host-instruction-b'))
+    const otherAgent = { session: otherSession } as Agent
+    host.ctx.emit('agent/inbox/claimed', {
+      agent: otherAgent,
+      message: userMessage(
+        'msg-query-instruction',
+        'Do not use tools. Do not read files. What is the Cedar service port? Reply with only the port number.',
+      ),
+      turn: 1,
+    })
+    const recalled = await host.ctx.systemPrompt.assemble({ agent: otherAgent })
+    expect(windowText(recalled.contexts)).toContain('Cedar service port is 8247.')
+  })
 })
