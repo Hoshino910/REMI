@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Write a local DSH overlay with absolute plugin and data paths.
 // Generated files stay under .dsh-memory/ and are not committed.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -22,6 +22,7 @@ function yamlString(value) {
 }
 
 const checkOnly = process.argv.includes('--check')
+const sessionOnly = process.argv.includes('--session-only')
 const dataDir = resolve(arg('data-dir', resolve(repoRoot, '.dsh-memory')))
 const patchPath = resolve(arg('out', resolve(dataDir, 'remi.patch.yml')))
 const databasePath = resolve(dataDir, 'memory.sqlite')
@@ -63,6 +64,9 @@ if (!checkOnly) {
         hebbianEnabled: true
         affectEnabled: true
         autoCompaction: true
+        projectRecallEnabled: ${sessionOnly ? 'false' : 'true'}
+        scopeOwnerId: ${yamlString(sessionOnly ? '' : 'local-owner')}
+        scopeProjectId: ${yamlString(sessionOnly ? '' : 'REMI')}
     - id: remi-validation-meter
       name: ${yamlString(meterUrl)}
       config:
@@ -80,6 +84,9 @@ const report = {
   databasePath,
   telemetryPath,
   apiKeyPresent: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+  projectRecallEnabled: existsSync(patchPath)
+    ? readFileSync(patchPath, 'utf8').includes('projectRecallEnabled: true')
+    : !sessionOnly,
   problems: missing,
   start: `dsh --profile headless --patch ${patchPath} "your task"`,
 }

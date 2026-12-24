@@ -70,7 +70,7 @@ pnpm doctor:dsh
 dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
 ```
 
-`setup:dsh` 会构建插件，并把 patch、SQLite 和 telemetry 写到已被忽略的 `.dsh-memory/`。`doctor:dsh` 只报告插件文件、patch 和 `DEEPSEEK_API_KEY` 是否存在，不打印密钥。headless profile 仍要求启动环境里已有该密钥。
+`setup:dsh` 会构建插件，并把 patch、SQLite 和 telemetry 写到已被忽略的 `.dsh-memory/`。生成的本机 overlay 默认打开 `projectRecallEnabled`，scope 为 `local-owner` / `REMI`，这样 headless 每次新 session 或宿主重启后仍能召回同一项目记忆。只要同一 session 内的记忆时，使用 `node scripts/setup-dsh.mjs --session-only`。`doctor:dsh` 只报告插件文件、patch 和 `DEEPSEEK_API_KEY` 是否存在，不打印密钥。headless profile 仍要求启动环境里已有该密钥。
 
 构建后的 DSH 插件入口位于：
 

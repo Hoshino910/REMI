@@ -25,6 +25,9 @@ describe('local DSH setup', () => {
       expect(patch).toContain('id: compaction-basic')
       expect(patch).toContain('disabled: true')
       expect(patch).toContain(join(dir, 'memory.sqlite'))
+      expect(patch).toContain('projectRecallEnabled: true')
+      expect(patch).toContain("scopeOwnerId: 'local-owner'")
+      expect(patch).toContain("scopeProjectId: 'REMI'")
       expect(result.stdout).not.toMatch(/sk-/)
     } finally {
       rmSync(dir, { recursive: true, force: true })

@@ -71,7 +71,7 @@ pnpm doctor:dsh
 dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
 ```
 
-`setup:dsh` builds the plugin and writes the patch, SQLite file, and telemetry under the ignored `.dsh-memory/` directory. `doctor:dsh` reports whether the plugin files, patch, and `DEEPSEEK_API_KEY` are present. It does not print the key. The headless profile still needs that key in the launching environment.
+`setup:dsh` builds the plugin and writes the patch, SQLite file, and telemetry under the ignored `.dsh-memory/` directory. The generated local overlay enables `projectRecallEnabled` with scope `local-owner` / `REMI`, so a new headless session or a host restart can still recall the same project memory. Use `node scripts/setup-dsh.mjs --session-only` to keep recall inside one session. `doctor:dsh` reports whether the plugin files, patch, and `DEEPSEEK_API_KEY` are present. It does not print the key. The headless profile still needs that key in the launching environment.
 
 ## Add REMI to DeepSeek Harness
 

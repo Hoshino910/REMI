@@ -35,7 +35,7 @@ function userMessage(id: string, text: string): UserMessage {
   }
 }
 
-async function mountHost(): Promise<Host> {
+async function mountHost(config: Record<string, unknown> = {}): Promise<Host> {
   const dir = mkdtempSync(join(tmpdir(), 'remi-host-'))
   const telemetryPath = join(dir, 'telemetry.jsonl')
   const ctx = new Context()
@@ -50,6 +50,7 @@ async function mountHost(): Promise<Host> {
     telemetryEnabled: true,
     autoCompaction: false,
     emotionAnalysisEnabled: false,
+    ...config,
   })
   const session = ctx.sessions.create(SessionId('session-host-integration'))
   const host: Host = {
@@ -131,5 +132,34 @@ describe('DSH host integration', () => {
     const text = windowText(cleared.contexts)
     expect(text).toBe('')
     expect(text).not.toContain('8247')
+  })
+
+  it('recalls a prior session only when project recall is enabled', async () => {
+    const sessionHost = await mountHost()
+    sessionHost.session.append('user/message', userMessage('msg-fact-a', 'Cedar service port is 8247.'), { surfaceOp: 'append' })
+    await waitForTelemetry(sessionHost.telemetryPath, '"type":"memory/ingested"')
+    const otherSession = sessionHost.ctx.sessions.create(SessionId('session-host-other'))
+    const otherAgent = { session: otherSession } as Agent
+    const query = userMessage('msg-query-b', 'What is the Cedar service port?')
+    sessionHost.ctx.emit('agent/inbox/claimed', { agent: otherAgent, message: query, turn: 1 })
+    const isolated = await sessionHost.ctx.systemPrompt.assemble({ agent: otherAgent })
+    expect(windowText(isolated.contexts)).not.toContain('8247')
+
+    const projectHost = await mountHost({
+      projectRecallEnabled: true,
+      scopeOwnerId: 'local-owner',
+      scopeProjectId: 'REMI',
+    })
+    projectHost.session.append('user/message', userMessage('msg-fact-project', 'Cedar service port is 8247.'), { surfaceOp: 'append' })
+    await waitForTelemetry(projectHost.telemetryPath, '"type":"memory/ingested"')
+    const projectSession = projectHost.ctx.sessions.create(SessionId('session-host-project-b'))
+    const projectAgent = { session: projectSession } as Agent
+    projectHost.ctx.emit('agent/inbox/claimed', {
+      agent: projectAgent,
+      message: userMessage('msg-query-project', 'What is the Cedar service port?'),
+      turn: 1,
+    })
+    const recalled = await projectHost.ctx.systemPrompt.assemble({ agent: projectAgent })
+    expect(windowText(recalled.contexts)).toContain('Cedar service port is 8247.')
   })
 })
