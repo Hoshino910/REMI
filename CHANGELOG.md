@@ -8,6 +8,7 @@
 - Add frozen paired validation, independent DSH usage observation, strict answer scoring, cache-aware pricing and seed-cluster confidence intervals.
 - Add pure Hebbian/affect ablations without redistributing other scoring coefficients; strengthen transparent-window clearing and compaction budget tests.
 - Add offline Windows/Linux CI configuration, local DSH protocols and an evidence-based main audit. Live integration and provider cost results remain pending.
+- Add an in-process DSH 0.1.5-rc.2 host integration test for plugin startup, event ingest, transparent-window recall and empty-window clearing. Record the 2026-12-24 macOS offline rerun and the already-passed Ubuntu/Windows CI. Successful model calls and provider cost results remain pending.
 
 ## v0.3.0-alpha.1 - 2026-09-28
 

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "auditDate": "2026-12-24",
+  "baseCommit": "e19ba5533666402cbd4ff1932f24aec2fb8f97da",
+  "environment": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "24.22.1",
+    "pnpm": "11.19.0"
+  },
+  "build": "passed",
+  "typecheck": "passed",
+  "vitest": {
+    "files": 14,
+    "tests": 84,
+    "passed": 84,
+    "failed": 0,
+    "success": true
+  },
+  "hostIntegration": {
+    "testFile": "packages/dsh-adapter/tests/host-integration.test.ts",
+    "tests": 3,
+    "passed": 3,
+    "apiBaseline": "deepseek-ai/deepseek-harness@c291e796 (packages 0.1.5-rc.2)",
+    "modelCalls": 0
+  },
+  "headlessDsh": {
+    "version": "0.1.5-rc.2",
+    "pluginStarted": true,
+    "userEventIngested": true,
+    "meterObservedCalls": 2,
+    "modelFinish": "error",
+    "stopReason": "MISSING_CREDENTIAL",
+    "providerUsageReconciled": false
+  },
+  "ci": {
+    "workflowRun": "https://github.com/Hoshino910/REMI/actions/runs/39802990175",
+    "ubuntu-latest": "success",
+    "windows-latest": "success",
+    "checkedCommit": "e19ba5533666402cbd4ff1932f24aec2fb8f97da"
+  },
+  "scope": "offline mechanisms, synthetic fixtures, in-process DSH service integration, and credential-bounded headless boot",
+  "liveModelCallsSucceeded": 0,
+  "notVerified": [
+    "Successful live model answers",
+    "Provider cost reduction",
+    "Held-out active surface after native compaction",
+    "Semantic forgetting from host logs",
+    "User local unpushed changes"
+  ]
+}

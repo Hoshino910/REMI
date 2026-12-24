@@ -6,6 +6,7 @@
 
 - [整体框架与本地运行](docs/FRAMEWORK_V0.4.zh-CN.md)
 - [当前 main 审计与三大验证缺口](docs/AUDIT_2026-10-22.zh-CN.md)
+- [2026-12-24 复验记录](docs/VALIDATION_2026-12-24.zh-CN.md)
 - [同类项目参考取舍](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md)
 
 > Adaptive Memory for AI · DeepSeek Harness 插件 · v0.3.0-alpha.1 开发版
