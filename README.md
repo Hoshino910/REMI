@@ -2,7 +2,7 @@
 
 ## Unreleased framework
 
-The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** Offline tests do not establish live DSH compatibility or production cost savings. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
+The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** Offline tests do not establish live DSH compatibility or production cost savings. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), [2026-12-24 verification note](docs/VALIDATION_2026-12-24.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
 
 > Adaptive Memory for AI · DeepSeek Harness plugin · v0.3.0-alpha.1 development
 
@@ -62,6 +62,16 @@ The built DSH plugin entry is:
 ```text
 packages/dsh-adapter/dist/index.js
 ```
+
+For a local overlay with absolute paths, without editing the Windows placeholders in the examples:
+
+```powershell
+pnpm setup:dsh
+pnpm doctor:dsh
+dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
+```
+
+`setup:dsh` builds the plugin and writes the patch, SQLite file, and telemetry under the ignored `.dsh-memory/` directory. The generated local overlay enables `projectRecallEnabled` with scope `local-owner` / `REMI`, so a new headless session or a host restart can still recall the same project memory. Use `node scripts/setup-dsh.mjs --session-only` to keep recall inside one session. `doctor:dsh` reports whether the plugin files, patch, and `DEEPSEEK_API_KEY` are present. It does not print the key. The headless profile still needs that key in the launching environment.
 
 ## Add REMI to DeepSeek Harness
 

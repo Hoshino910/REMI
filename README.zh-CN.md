@@ -6,6 +6,7 @@
 
 - [整体框架与本地运行](docs/FRAMEWORK_V0.4.zh-CN.md)
 - [当前 main 审计与三大验证缺口](docs/AUDIT_2026-10-22.zh-CN.md)
+- [2026-12-24 复验记录](docs/VALIDATION_2026-12-24.zh-CN.md)
 - [同类项目参考取舍](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md)
 
 > Adaptive Memory for AI · DeepSeek Harness 插件 · v0.3.0-alpha.1 开发版
@@ -60,6 +61,16 @@ pnpm build
 pnpm typecheck
 pnpm test
 ```
+
+本机接入可以先生成带绝对路径的 overlay，不必手改示例里的 Windows 占位路径：
+
+```powershell
+pnpm setup:dsh
+pnpm doctor:dsh
+dsh --profile headless --patch .dsh-memory/remi.patch.yml "Reply with only ACK"
+```
+
+`setup:dsh` 会构建插件，并把 patch、SQLite 和 telemetry 写到已被忽略的 `.dsh-memory/`。生成的本机 overlay 默认打开 `projectRecallEnabled`，scope 为 `local-owner` / `REMI`，这样 headless 每次新 session 或宿主重启后仍能召回同一项目记忆。只要同一 session 内的记忆时，使用 `node scripts/setup-dsh.mjs --session-only`。`doctor:dsh` 只报告插件文件、patch 和 `DEEPSEEK_API_KEY` 是否存在，不打印密钥。headless profile 仍要求启动环境里已有该密钥。
 
 构建后的 DSH 插件入口位于：
 

@@ -38,7 +38,7 @@ pnpm validate:offline
 pnpm benchmark:affect
 ```
 
-Node 要求沿用原项目：`^22.19.0 || >=24.0.0`，本次实际环境为 Node 24.19.0。Windows/Linux CI 使用 Node 24，只有实际 CI 结束后才能报告平台通过。
+Node 要求沿用原项目：`^22.19.0 || >=24.0.0`，本次实际环境为 Node 24.19.0。离线 CI 使用 Node 24，并覆盖 Ubuntu、Windows 与 macOS。2026-10-22 的公开运行已在 Ubuntu 与 Windows 通过；macOS 任务以加入后的 CI 结果为准。
 
 本地管理 demo：
 
@@ -140,7 +140,7 @@ node packages/benchmark/dist/validation-cli.js score .dsh-memory/validation/plan
 
 ## 后续完善顺序
 
-1. 在用户本机真实 DSH 跑一组 smoke，确认配置、实际窗口与独立 meter，随后再做完整矩阵。先补直接宿主 integration tests，再扩大自然中文/英文任务。
+1. 进程内宿主集成测试已覆盖插件启动、事件入库、透明窗口召回和空召回清空。下一步是在带模型凭据的真实 DSH 上跑一组 smoke，确认实际请求窗口与独立 meter，随后再做完整矩阵，并扩大自然中文/英文任务。
 2. 真实语义 embeddings、非显式更正 resolver、冲突提议与 episodic→semantic consolidation；所有模型写入都先有可解释候选、版本与原子提交。
 3. DSH 原生管理页复用 MemoryManager，实现 scope/修订链/每轮召回证据查看；补备份导入/恢复、host-log 清理、完整矩阵调度。
 4. 用真实 matched ablation 反向改进 Hebbian 和 affect，而不是因 toy fixture 无差异就删除核心。
