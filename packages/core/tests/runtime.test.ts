@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  focusOverlap,
   inferHeuristicEmotion,
+  queryFocusTerms,
+  retrievalView,
   SelectiveMemoryRuntime,
   type AssociationEdge,
   type AssociationReinforcement,
@@ -133,6 +136,34 @@ describe('SelectiveMemoryRuntime', () => {
     expect(result.memories).toHaveLength(0)
     expect(result.trace.candidates.every(candidate => candidate.decision === 'low-utility')).toBe(true)
     expect(result.trace.reinforcedEdges).toBe(0)
+  })
+
+  it('keeps the fact after a leading tool instruction and ignores instruction tokens as focus terms', () => {
+    const query = 'Do not use tools. Do not read files. What is the Cedar service port? Reply with only the port number.'
+    const fact = 'Do not use tools. Remember this fact and reply only ACK: The Cedar service port is 8247.'
+    expect(retrievalView(query)).toContain('Cedar')
+    expect(retrievalView(fact)).toContain('Cedar')
+    expect(retrievalView(fact)).toContain('8247')
+    expect(queryFocusTerms(query)).toEqual(['cedar'])
+    expect(focusOverlap(fact, queryFocusTerms(query))).toBeGreaterThan(0)
+  })
+
+  it('recalls a stored fact when the query starts with a tool instruction', async () => {
+    const store = new TestStore()
+    const runtime = new SelectiveMemoryRuntime(store, { minScore: 0 })
+    const fact = 'Do not use tools. Remember this fact and reply only ACK: The Cedar service port is 8247.'
+    await runtime.ingest({
+      sessionId: 'leading-instruction', sourceEventSeq: 1, role: 'user',
+      sourceType: 'user/message', content: fact, timestamp: 1,
+    })
+    const result = await runtime.retrieve({
+      sessionId: 'leading-instruction',
+      query: 'Do not use tools. Do not read files. What is the Cedar service port? Reply with only the port number.',
+      tokenBudget: 400,
+      now: 2,
+    })
+    expect(result.memories.map(item => item.memory.content)).toEqual([fact])
+    expect(result.trace.candidates.find(item => item.memoryId === [...store.records.values()][0]?.id)?.decision).toBe('selected')
   })
 
   it('removes current-turn echoes, acknowledgements, conditional noise and explicit sibling entities', async () => {

@@ -11,16 +11,17 @@
   "build": "passed",
   "typecheck": "passed",
   "vitest": {
-    "files": 14,
-    "tests": 84,
-    "passed": 84,
+    "files": 16,
+    "tests": 90,
+    "passed": 90,
     "failed": 0,
-    "success": true
+    "success": true,
+    "note": "Initial 2026-12-24 rerun was 14 files / 84 tests. Later host, setup, and leading-instruction tests raised the count to 16 / 90."
   },
   "hostIntegration": {
     "testFile": "packages/dsh-adapter/tests/host-integration.test.ts",
-    "tests": 3,
-    "passed": 3,
+    "tests": 5,
+    "passed": 5,
     "apiBaseline": "deepseek-ai/deepseek-harness@c291e796 (packages 0.1.5-rc.2)",
     "modelCalls": 0
   },
@@ -39,10 +40,24 @@
     "windows-latest": "success",
     "checkedCommit": "e19ba5533666402cbd4ff1932f24aec2fb8f97da"
   },
-  "scope": "offline mechanisms, synthetic fixtures, in-process DSH service integration, and credential-bounded headless boot",
-  "liveModelCallsSucceeded": 0,
+  "liveRecall": {
+    "commit": "44f676a74bbab4cd5cf89b0853310999f99e9e2b",
+    "platform": "linux",
+    "arch": "x86_64",
+    "node": "22.24.0",
+    "dsh": "0.1.5-rc.2",
+    "headlessResume": false,
+    "projectRecallEnabled": true,
+    "turn2SelectedCount": 1,
+    "turn2AnswerContainsPort": true,
+    "toolCalls": false,
+    "providerUsageReconciled": false,
+    "negativeControlSelectedCedar": false
+  },
+  "scope": "offline mechanisms, synthetic fixtures, in-process DSH service integration, and one headless project-scope recall check",
+  "liveModelCallsSucceeded": 4,
   "notVerified": [
-    "Successful live model answers",
+    "Same-session live multi-turn resume",
     "Provider cost reduction",
     "Held-out active surface after native compaction",
     "Semantic forgetting from host logs",

@@ -11,6 +11,8 @@
 - Add an in-process DSH 0.1.5-rc.2 host integration test for plugin startup, event ingest, transparent-window recall and empty-window clearing. Record the 2026-12-24 macOS offline rerun and the already-passed Ubuntu/Windows CI. Successful model calls and provider cost results remain pending.
 - Add `pnpm setup:dsh` and `pnpm doctor:dsh` so a local overlay can be generated with absolute plugin paths. Make `validate:score` print `insufficient-evidence` when the runs file is missing.
 - Enable project recall in the generated local overlay so a new headless session can recall memory written by an earlier session. `--session-only` keeps the plugin default session scope.
+- Keep the scoring view of a query or stored fact when a leading `Do not use tools` clause would previously erase the rest of the text. Trailing punctuation no longer turns instruction words into focus terms.
+- Record one headless DSH 0.1.5-rc.2 project-scope recall: a later process selected the earlier Cedar fact with no tool calls. The session-scope negative control did not select that fact. Cost reduction remains unverified.
 
 ## v0.3.0-alpha.1 - 2026-09-28
 

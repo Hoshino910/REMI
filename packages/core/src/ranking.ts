@@ -19,11 +19,13 @@ const FOCUS_STOP_WORDS = new Set([
 export function retrievalView(content: string): string {
   const withoutDirectiveClauses = normalizeText(content)
     .split(/(?<=[.!?。！？])\s+/u)
-    .filter(clause => !OUTPUT_DIRECTIVE_CLAUSE.test(clause))
+    .map(clause => clause
+      .replace(/(?:只(?:输出|回复)|仅(?:输出|回复)|不要(?:猜测|复述|总结)|不(?:猜测|调用工具|搜索网页|读写文件|执行命令)).*$/iu, '')
+      .replace(/\b(?:only (?:output|reply|respond|return)|do not (?:guess|repeat|summari[sz]e|use tools)).*$/iu, '')
+      .trim())
+    .filter(clause => clause.length > 0 && !OUTPUT_DIRECTIVE_CLAUSE.test(clause))
     .join(' ')
   return withoutDirectiveClauses
-    .replace(/(?:只(?:输出|回复)|仅(?:输出|回复)|不要(?:猜测|复述|总结)|不(?:猜测|调用工具|搜索网页|读写文件|执行命令)).*$/iu, '')
-    .replace(/\b(?:only (?:output|reply|respond|return)|do not (?:guess|repeat|summari[sz]e|use tools)).*$/iu, '')
     .replace(/(?:请)?(?:回溯|回忆|回顾|记住|告诉我|根据|最早的|之前的|前面的)|(?:必须保留的)?虚构约定|约定|只输出相应字段/gu, ' ')
     .replace(/\b(?:please|recall|remember|retrieve|earliest|previous|original|agreement|agreed|output|return|json|what|which|where|when|how|the|a|an|of|for|and|or|is|was|are|were|we|our|my|to|in)\b/giu, ' ')
     .replace(/\bstorage\b/giu, 'store').replace(/\bused\b/giu, 'use')
@@ -60,6 +62,7 @@ export function requestsConditionalContext(query: string): boolean {
 export function queryFocusTerms(query: string): readonly string[] {
   const matches = normalizeText(query).match(/[A-Za-z][A-Za-z0-9_.:/@\\-]*/g) ?? []
   return [...new Set(matches
+    .map(token => token.replace(/[.:/@\\-]+$/u, ''))
     .filter(token => token.length >= 3)
     .filter(token => !FOCUS_STOP_WORDS.has(token.toLocaleLowerCase('en-US')))
     .filter(token => /[A-Z]/.test(token) || /[0-9_.:/@\\-]/.test(token))
