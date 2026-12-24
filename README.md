@@ -2,7 +2,7 @@
 
 ## Unreleased framework
 
-The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** Offline tests do not establish live DSH compatibility or production cost savings. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), [2026-12-24 verification note](docs/VALIDATION_2026-12-24.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
+The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** A 2026-12-24 headless check showed that project recall can deliver a fact written by an earlier process through the transparent window. That check is not a full local-host validation and not a cost-savings result. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), [2026-12-24 verification note](docs/VALIDATION_2026-12-24.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
 
 > Adaptive Memory for AI · DeepSeek Harness plugin · v0.3.0-alpha.1 development
 
