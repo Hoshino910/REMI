@@ -49,8 +49,13 @@ const sourceCounts = {}
 for (const record of records) { const kind = JSON.parse(record.metadata_json).sourceKind; sourceCounts[kind] = (sourceCounts[kind] ?? 0) + 1 }
 const selected = traces.flatMap(t => t.candidates.filter(c => c.decision === 'selected').map(c => byId.get(c.memoryId)))
 const compactionEnd = events.filter(e => e.type === 'compaction/end').map(e => ({ seq: e.seq, error: e.data.error ?? null }))
-const usage = events.filter(e => e.type === 'assistant/chunk' && e.data.chunk.type === 'usage').map(e => e.data.chunk.usage)
+const usage = events.flatMap(event => {
+  if (event.type === 'assistant/message' && event.data?.usage) return [event.data.usage]
+  if (event.type === 'assistant/chunk' && event.data?.chunk?.type === 'usage' && event.data.chunk.usage) return [event.data.chunk.usage]
+  return []
+})
 const total = key => usage.reduce((sum, item) => sum + (item[key] ?? 0), 0)
+const contentTokens = usage.reduce((sum, item) => sum + Math.max(0, (item.outputTokens ?? 0) - (item.reasoningTokens ?? 0)), 0)
 const scoreStage = stage => recall.filter(r => r.stage === stage).flatMap(r => r.fields).filter(f => f.correct).length
 const report = { fixture: progress.fixture, sessionId: progress.sessionId, status: progress.status, startedAt: progress.startedAt, finishedAt: progress.finishedAt,
   cleanRoom: progress.cleanRoom ? {...progress.cleanRoom,databaseSessions,foreignSessionCount:databaseSessions.filter(id=>id!==progress.sessionId).length,firstRetrievalCandidateCount:traces[0]?.candidateCount} : undefined,
@@ -64,7 +69,7 @@ const report = { fixture: progress.fixture, sessionId: progress.sessionId, statu
   selectedRuntimeSnapshots: selected.filter(m => /<memory-context\b/u.test(m.content)).length,
   runtimeWindowsDelivered: events.filter(e => e.type === 'user/message' && e.data.source.sections?.some(s => s.name === 'dsh-selective-memory:transparent-window')).length,
   retryEvents: events.filter(e => /retry/iu.test(e.type)).length, toolCalls: events.filter(e => e.type === 'tool/call').length,
-  providerUsage: { samples: usage.length, inputTokens: total('inputTokens'), cacheReadTokens: total('cacheReadTokens'), outputTokens: total('outputTokens'), totalTokens: total('totalTokens') },
+  providerUsage: { samples: usage.length, inputTokens: total('inputTokens'), cacheReadTokens: total('cacheReadTokens'), outputTokens: total('outputTokens'), reasoningTokens: total('reasoningTokens'), contentTokens, totalTokens: total('totalTokens') },
   limitations: ['Synthetic Chinese fixture; one successful run is not statistical evidence of generalization.', 'No no-plugin baseline, graph ablation, or emotion-model validation.', 'Pre-compaction accuracy cannot isolate the plugin contribution.', 'Field scoring requires a JSON object and recognized bilingual field names.', 'Provider usage fields are not billing estimates.'] }
 writeFileSync(resolve(dir, 'full-test-audit.json'), JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))
