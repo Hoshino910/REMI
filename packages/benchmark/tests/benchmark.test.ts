@@ -36,9 +36,12 @@ describe('runBenchmark', () => {
     }])
     expect(report.runs.map(run => run.ablation)).toEqual([
       'full', 'no_window_hygiene', 'no_hebbian', 'no_affect', 'similarity_only', 'no_recency', 'no_importance',
+      'no_kadane', 'hashed_embedding', 'no_plugin',
     ])
     expect(report.runs[0]?.hitRateAtK).toBe(1)
     expect(report.runs[0]?.meanAssociationEdgesRead).toBeGreaterThan(0)
     expect(report.runs.find(run => run.ablation === 'no_hebbian')?.meanAssociationEdgesRead).toBe(0)
+    expect(report.runs.find(run => run.ablation === 'no_plugin')?.hitRateAtK).toBe(0)
+    expect(report.paired?.deltaHitRateAtK).toBe(1)
   })
 })

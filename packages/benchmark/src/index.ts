@@ -49,6 +49,11 @@ export interface BenchmarkReport {
   readonly schemaVersion: 1
   readonly generatedAt: string
   readonly runs: readonly BenchmarkRun[]
+  readonly paired?: {
+    readonly fullHitRateAtK: number
+    readonly noPluginHitRateAtK: number
+    readonly deltaHitRateAtK: number
+  }
 }
 
 class MemoryArrayStore implements MemoryStore {
@@ -135,6 +140,9 @@ const ABLATIONS: ReadonlyArray<{ name: string; config: MemoryRuntimeConfig }> = 
   { name: 'similarity_only', config: { hebbianEnabled: false, weights: { similarity: 1, recency: 0, importance: 0, association: 0, emotion: 0 } } },
   { name: 'no_recency', config: { weights: { similarity: 0.65, recency: 0, importance: 0.15, association: 0.15, emotion: 0.05 } } },
   { name: 'no_importance', config: { weights: { similarity: 0.65, recency: 0.15, importance: 0, association: 0.15, emotion: 0.05 } } },
+  { name: 'no_kadane', config: { kadaneDialEnabled: false } },
+  { name: 'hashed_embedding', config: { embeddingProvider: 'hashed' } },
+  { name: 'no_plugin', config: {} },
 ]
 
 function mean(values: readonly number[]): number {
@@ -161,6 +169,18 @@ async function runAblation(
   const reinforcedEdges: number[] = []
 
   for (const testCase of cases) {
+    if (ablation.name === 'no_plugin') {
+      hits.push(testCase.relevantContentIncludes.length === 0 ? 1 : 0)
+      candidateCounts.push(0)
+      selectedCounts.push(0)
+      retrievalTokens.push(0)
+      durations.push(0)
+      associationEdgesRead.push(0)
+      associationEdgesApplied.push(0)
+      associationBoostedCandidates.push(0)
+      reinforcedEdges.push(0)
+      continue
+    }
     const runtime = new SelectiveMemoryRuntime(new MemoryArrayStore(), {
       minScore: 0.05,
       ...ablation.config,
@@ -217,9 +237,18 @@ async function runAblation(
 export async function runBenchmark(cases: readonly BenchmarkCase[]): Promise<BenchmarkReport> {
   const runs: BenchmarkRun[] = []
   for (const ablation of ABLATIONS) runs.push(await runAblation(cases, ablation))
+  const full = runs.find(run => run.ablation === 'full')
+  const baseline = runs.find(run => run.ablation === 'no_plugin')
   return {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
     runs,
+    ...(full === undefined || baseline === undefined ? {} : {
+      paired: {
+        fullHitRateAtK: full.hitRateAtK,
+        noPluginHitRateAtK: baseline.hitRateAtK,
+        deltaHitRateAtK: full.hitRateAtK - baseline.hitRateAtK,
+      },
+    }),
   }
 }

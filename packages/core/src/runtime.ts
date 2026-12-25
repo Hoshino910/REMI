@@ -6,6 +6,19 @@ import {
   normalizeText,
   stableHash,
 } from './similarity.js'
+import {
+  cjkNgramSimilarity,
+  createEmbeddingProvider,
+  embedText,
+  type EmbeddingProvider,
+} from './embedding.js'
+import { selectTemporalSegments } from './kadane.js'
+import { continuityScopeKey, updateContinuityCard } from './continuity.js'
+import {
+  attachProvenanceMetadata,
+  provenanceFromInput,
+  shouldIngestObservedMemory,
+} from './provenance.js'
 import type {
   CandidateDecision,
   CompactionEntry,
@@ -83,6 +96,12 @@ interface ResolvedConfig {
   readonly hebbianMaxWeight: number
   readonly hebbianHalfLifeDays: number
   readonly hebbianMaxEdgesPerSession: number
+  readonly kadaneDialEnabled: boolean
+  readonly kadaneTau: number
+  readonly kadaneTheta: number
+  readonly continuityCardEnabled: boolean
+  readonly embeddingProvider: 'hashed' | 'offline-hybrid' | 'openai-compatible' | 'custom'
+  readonly toolHygieneEnabled: boolean
 }
 
 function clamp01(value: number): number {
@@ -129,6 +148,12 @@ function resolveConfig(config: MemoryRuntimeConfig): ResolvedConfig {
     hebbianMaxWeight: config.hebbianMaxWeight ?? 1,
     hebbianHalfLifeDays: config.hebbianHalfLifeDays ?? 45,
     hebbianMaxEdgesPerSession: Math.max(1, Math.floor(config.hebbianMaxEdgesPerSession ?? 2_048)),
+    kadaneDialEnabled: config.kadaneDialEnabled ?? true,
+    kadaneTau: config.kadaneTau ?? 0.35,
+    kadaneTheta: config.kadaneTheta ?? 0.6,
+    continuityCardEnabled: config.continuityCardEnabled ?? true,
+    embeddingProvider: config.embeddingProvider ?? 'offline-hybrid',
+    toolHygieneEnabled: config.toolHygieneEnabled ?? true,
   }
 }
 
@@ -197,21 +222,37 @@ function requestsHistory(query: string): boolean {
 
 export class SelectiveMemoryRuntime implements MemoryRuntime {
   private readonly config: ResolvedConfig
+  private readonly embedder: EmbeddingProvider
 
   constructor(
     private readonly store: MemoryStore,
     config: MemoryRuntimeConfig = {},
+    embedder?: EmbeddingProvider,
   ) {
     this.config = resolveConfig(config)
+    this.embedder = embedder ?? createEmbeddingProvider(
+      this.config.embeddingProvider === 'custom' ? 'offline-hybrid' : this.config.embeddingProvider,
+      this.config.embeddingDimensions,
+    )
   }
 
-  private toRecord(input: MemoryInput): MemoryRecord | undefined {
+  private embedSync(text: string): readonly number[] {
+    const embedded = this.embedder.embed(text)
+    return embedded instanceof Promise ? hashedEmbedding(text, this.config.embeddingDimensions) : embedded
+  }
+
+  private async embedAsync(text: string): Promise<readonly number[]> {
+    return embedText(this.embedder, text)
+  }
+
+  private toRecord(input: MemoryInput, embedding?: readonly number[]): MemoryRecord | undefined {
     const content = normalizeText(input.content)
     if (content.length === 0) return undefined
     const contentHash = stableHash(content)
     const sourceIdentity = input.sourceEventSeq === undefined
       ? contentHash
       : String(input.sourceEventSeq)
+    const provenance = provenanceFromInput({ ...input, content })
     return {
       id: `m_${stableHash(`${input.sessionId}\u0000${sourceIdentity}`)}`,
       sessionId: input.sessionId,
@@ -220,7 +261,7 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
       sourceType: input.sourceType,
       content,
       contentHash,
-      embedding: hashedEmbedding(content, this.config.embeddingDimensions),
+      embedding: embedding ?? this.embedSync(content),
       importance: clamp01(input.importance ?? inferredImportance(input)),
       ...(this.config.affectEnabled ? { emotion: input.emotion ?? inferHeuristicEmotion(content) } : {}),
       status: input.status ?? 'active',
@@ -234,14 +275,43 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
       lastAccessedAt: input.timestamp,
       accessCount: 0,
       estimatedTokens: estimateTokens(content),
-      metadata: input.metadata ?? {},
+      metadata: attachProvenanceMetadata(input, provenance) ?? {},
     }
   }
 
   async ingest(input: MemoryInput): Promise<boolean> {
-    const record = this.toRecord(input)
+    if (this.config.toolHygieneEnabled && !shouldIngestObservedMemory({
+      role: input.role,
+      content: input.content,
+      toolHeavy: input.metadata?.toolHeavy === true,
+    })) return false
+    const record = this.toRecord(input, await this.embedAsync(normalizeText(input.content)))
     if (record === undefined) return false
-    return this.store.put(record)
+    const inserted = await this.store.put(record)
+    if (inserted) await this.refreshContinuity(record)
+    return inserted
+  }
+
+  private async refreshContinuity(record: MemoryRecord): Promise<void> {
+    if (!this.config.continuityCardEnabled || this.store.putContinuityCard === undefined) return
+    const scope = this.store.getSessionScope === undefined
+      ? undefined
+      : await this.store.getSessionScope(record.sessionId)
+    const scopeKey = continuityScopeKey(record.sessionId, scope)
+    const previous = this.store.getContinuityCard === undefined
+      ? undefined
+      : await this.store.getContinuityCard(scopeKey)
+    const next = updateContinuityCard({
+      sessionId: record.sessionId,
+      content: record.content,
+      role: record.role,
+      timestamp: record.createdAt,
+      ...(typeof record.metadata.sourceTurn === 'number' ? { sourceTurn: record.metadata.sourceTurn } : {}),
+      ...(record.emotion === undefined ? {} : { emotion: record.emotion }),
+      ...(scope === undefined ? {} : { scope }),
+      ...(previous === undefined ? {} : { previous }),
+    })
+    if (next !== undefined) await this.store.putContinuityCard(next)
   }
 
   async supersede(input: MemorySupersessionInput): Promise<boolean> {
@@ -255,7 +325,7 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
       validFrom: at,
       revisionReason: input.reason,
       revisionSource: input.source,
-    })
+    }, await this.embedAsync(normalizeText(input.replacement.content)))
     if (replacement === undefined) throw new Error('Replacement memory cannot be empty')
     if (replacement.id === input.targetMemoryId) throw new Error('A memory cannot supersede itself')
     return this.store.supersede({
@@ -281,7 +351,8 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
     const allowConditional = requestsConditionalContext(query)
     const focusTerms = hygiene ? queryFocusTerms(query) : []
     const normalizedQuery = normalizeText(query).toLocaleLowerCase('en-US')
-    const queryEmbedding = hashedEmbedding(aware ? retrievalView(query) : query, this.config.embeddingDimensions)
+    const queryText = aware ? retrievalView(query) : query
+    const queryEmbedding = await this.embedAsync(queryText)
     const records = query.length === 0
       ? []
       : input.scope === 'project'
@@ -289,15 +360,18 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
         : await this.store.listBySession(input.sessionId, this.config.maxCandidates, { includeInactive: true })
 
     const lexical = aware ? lexicalRanker(query, records.map(m => m.content)) : []
+    const memoryEmbeddings = await Promise.all(records.map(memory => this.embedAsync(aware ? retrievalView(memory.content) : memory.content)))
     const candidates: ScoredCandidate[] = records.map((memory, index) => {
       const kind = contentKind(memory.content)
       // Conditional records are low-value background for ordinary factual
       // queries, but regain full utility when the query explicitly asks about
       // plans, possibilities, or later changes.
       const utility = aware ? (kind === 'conditional' && allowConditional ? 1 : utilityFactor(kind)) : 1
-      const embeddingScore = cosineSimilarity(queryEmbedding, aware ? hashedEmbedding(retrievalView(memory.content), this.config.embeddingDimensions) : memory.embedding)
+      const hybridScore = cosineSimilarity(queryEmbedding, memoryEmbeddings[index] ?? memory.embedding)
+      const cjkScore = aware ? cjkNgramSimilarity(queryText, retrievalView(memory.content)) : 0
+      const embeddingScore = Math.max(hybridScore, cjkScore)
       const lexicalScore = aware ? lexical[index]!.lexicalScore : lexicalSimilarity(query, memory.content)
-      const similarityScore = 0.65 * embeddingScore + 0.35 * lexicalScore
+      const similarityScore = 0.55 * embeddingScore + 0.30 * lexicalScore + 0.15 * cjkScore
       const temporal = recencyScore(memory.createdAt, now, this.config.recencyHalfLifeDays)
       const affect = this.config.affectEnabled ? emotionSimilarity(input.emotion, memory.emotion) : 0
       const finalScore = (this.config.weights.similarity * similarityScore
@@ -384,6 +458,7 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
     const framingTokens = estimateTokens(buildContext([])) + 18
     let consumed = framingTokens
     const selected: ScoredCandidate[] = []
+    const eligible: ScoredCandidate[] = []
     for (const candidate of candidates) {
       if (candidate.memory.status !== 'active'
         && !(includeSuperseded && candidate.memory.status === 'superseded')) continue
@@ -411,6 +486,21 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
         candidate.decision = 'below-min-score'
         continue
       }
+      eligible.push(candidate)
+    }
+    const kadaneKeep = this.config.kadaneDialEnabled
+      ? new Set(selectTemporalSegments(
+        eligible.map(candidate => ({ item: candidate.memory.id, score: candidate.finalScore, time: candidate.memory.createdAt })),
+        { tau: this.config.kadaneTau, theta: this.config.kadaneTheta },
+      ))
+      : undefined
+    const packOrder = kadaneKeep === undefined
+      ? eligible
+      : [
+        ...eligible.filter(candidate => kadaneKeep.has(candidate.memory.id)),
+        ...eligible.filter(candidate => !kadaneKeep.has(candidate.memory.id)),
+      ]
+    for (const candidate of packOrder) {
       if (selected.length >= limit) {
         candidate.decision = 'limit'
         continue
@@ -430,13 +520,18 @@ export class SelectiveMemoryRuntime implements MemoryRuntime {
       selected.push(candidate)
       consumed += candidate.estimatedTokens
     }
+    if (this.config.kadaneDialEnabled) {
+      selected.sort((left, right) => left.memory.createdAt - right.memory.createdAt || left.memory.id.localeCompare(right.memory.id))
+    }
 
     let text = buildContext(selected)
     let estimatedTokens = text.length === 0 ? 0 : estimateTokens(text)
     // Component-wise estimates can differ slightly from the final serialized
     // wrapper. Enforce the public budget against the actual rendered window.
     while (estimatedTokens > tokenBudget && selected.length > 0) {
-      const removed = selected.pop()
+      const removed = this.config.kadaneDialEnabled
+        ? selected.splice(selected.reduce((worst, item, index, items) => item.finalScore < items[worst]!.finalScore ? index : worst, 0), 1)[0]
+        : selected.pop()
       if (removed !== undefined) removed.decision = 'budget'
       text = buildContext(selected)
       estimatedTokens = text.length === 0 ? 0 : estimateTokens(text)

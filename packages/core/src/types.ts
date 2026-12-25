@@ -233,6 +233,12 @@ export interface MemoryRuntimeConfig {
   readonly hebbianMaxWeight?: number
   readonly hebbianHalfLifeDays?: number
   readonly hebbianMaxEdgesPerSession?: number
+  readonly kadaneDialEnabled?: boolean
+  readonly kadaneTau?: number
+  readonly kadaneTheta?: number
+  readonly continuityCardEnabled?: boolean
+  readonly embeddingProvider?: 'hashed' | 'offline-hybrid' | 'openai-compatible' | 'custom'
+  readonly toolHygieneEnabled?: boolean
 }
 
 export interface CompactionEntry {
@@ -293,6 +299,9 @@ export interface MemoryStore {
   forget?(input: ForgetRequest): Promise<ForgetResult>
   /** Exact normalized-content tombstones; not semantic or provider-log erasure. */
   isContentBlocked?(sessionId: string, contentHash: string): Promise<boolean>
+  getSessionScope?(sessionId: string): Promise<MemoryScope | undefined>
+  getContinuityCard?(scopeKey: string): Promise<import('./continuity.js').ContinuityCard | undefined>
+  putContinuityCard?(card: import('./continuity.js').ContinuityCard): Promise<void>
   stats(): Promise<StoreStats>
   close(): Promise<void>
 }

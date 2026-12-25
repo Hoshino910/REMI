@@ -4,6 +4,8 @@
 
 当前开发版本增加显式项目作用域、跨 session Hebbian 图、事实删除/正文清理、本地管理服务，以及匹配 baseline 与核心消融验证框架。**Hebbian 和 affect 在完整模式中继续默认开启；关闭仅用于独立对照实验。** 新代码的离线测试不代表已完成用户本机 DSH 或真实成本验证。
 
+本次未发布升级还加入 BILM 连续性卡片、可选 KadaneDial 连续片段选取、压缩后强制回注、原文出处、可审阅巩固提议、离线中文混合检索，以及本地只读检查页。schema v5 对已有 v4 数据库做增量迁移。
+
 - [整体框架与本地运行](docs/FRAMEWORK_V0.4.zh-CN.md)
 - [当前 main 审计与三大验证缺口](docs/AUDIT_2026-10-22.zh-CN.md)
 - [同类项目参考取舍](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md)

@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — BILM continuity upgrade
+
+- Add a persistent ~200-character continuity card scoped by owner/project/session, injected after a frozen policy prefix so prompt-cache framing stays stable.
+- Add optional KadaneDial contiguous segment selection that prefers temporally coherent high-relevance spans, then fills remaining budget from other eligible memories.
+- Re-inject the continuity card and pinned/constraint memories on the turn after compaction; store quote/session/turn provenance; drop noisy tool/web dumps from personal memory.
+- Add non-destructive semantic consolidation proposals (duplicates, recurring patterns, conflicting facts) that stay pending until an operator approves or rejects them.
+- Replace query-time hashed-only similarity with a pluggable embedding provider: offline CJK-aware hybrid n-grams by default, optional OpenAI-compatible vectors with offline fallback, no committed secrets or model weights.
+- Extend the local manager with inspect/card/graph/proposal commands and a localhost read-only HTML inspector.
+- Migrate SQLite schema v4 → v5 additively, preserving existing memories, traces, scopes and graphs.
+- Add value-based frozen field scoring and paired `full` vs `no_plugin` plus `no_kadane` / `hashed_embedding` retrieval ablations.
+
 ## Unreleased — framework groundwork
 
 - Add explicit owner/project scopes and cross-session bounded Hebbian graphs without changing full-mode Hebbian/affect defaults.

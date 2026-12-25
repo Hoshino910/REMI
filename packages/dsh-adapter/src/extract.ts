@@ -1,6 +1,7 @@
 import type { ContentBlock, Message, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { CompactionEntry, MemoryInput, MemoryRole } from '@dsh-memory/core'
+import { isNoisyToolOutput, quoteSnippet, shouldIngestObservedMemory } from '@dsh-memory/core'
 
 export const PLUGIN_ID = 'dsh-selective-memory'
 
@@ -57,10 +58,13 @@ function messageInput(
   message: Message,
   role: MemoryRole,
   maxChars: number,
+  options: { readonly sourceTurn?: number; readonly toolHeavy?: boolean } = {},
 ): MemoryInput | undefined {
   if (isGeneratedContext(message)) return
   const extracted = truncateEvent(contentToText(message.content), maxChars)
   if (extracted.text.length === 0) return
+  if (!shouldIngestObservedMemory({ role, content: extracted.text, toolHeavy: options.toolHeavy === true })) return
+  if (role === 'tool' && isNoisyToolOutput(extracted.text)) return
   return {
     sessionId,
     sourceEventSeq: Number(event.seq),
@@ -68,10 +72,15 @@ function messageInput(
     sourceType: event.type,
     content: extracted.text,
     timestamp: event.time,
-    importance: importance(role, extracted.text),
+    importance: role === 'tool' ? Math.min(0.28, importance(role, extracted.text)) : importance(role, extracted.text),
     metadata: {
       sourceKind: message.source.kind,
       truncated: extracted.truncated,
+      sourceQuote: quoteSnippet(extracted.text),
+      sourceSessionId: sessionId,
+      personal: role === 'user',
+      toolHeavy: options.toolHeavy === true,
+      ...(options.sourceTurn === undefined ? {} : { sourceTurn: options.sourceTurn }),
     },
   }
 }
@@ -80,14 +89,15 @@ export function sessionEventToMemoryInput(
   sessionId: string,
   event: SessionEvent,
   maxChars: number,
+  options: { readonly sourceTurn?: number; readonly toolHeavy?: boolean } = {},
 ): MemoryInput | undefined {
   switch (event.type) {
     case 'user/message':
-      return messageInput(sessionId, event, event.data, 'user', maxChars)
+      return messageInput(sessionId, event, event.data, 'user', maxChars, options)
     case 'assistant/message':
-      return messageInput(sessionId, event, event.data.message, 'assistant', maxChars)
+      return messageInput(sessionId, event, event.data.message, 'assistant', maxChars, options)
     case 'tool/result':
-      return messageInput(sessionId, event, event.data.message, 'tool', maxChars)
+      return messageInput(sessionId, event, event.data.message, 'tool', maxChars, options)
     default:
       return undefined
   }

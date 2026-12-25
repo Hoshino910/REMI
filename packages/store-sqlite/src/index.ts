@@ -17,6 +17,9 @@ import type {
   MemoryScope,
   ForgetRequest,
   ForgetResult,
+  ContinuityCard,
+  ConsolidationProposal,
+  ConsolidationStatus,
 } from '@dsh-memory/core'
 
 export interface SqliteMemoryStoreConfig {
@@ -48,6 +51,11 @@ interface MemoryRow {
   access_count: number
   estimated_tokens: number
   metadata_json: string
+  source_quote?: string | null
+  source_session_id?: string | null
+  source_turn?: number | null
+  pinned?: number | null
+  personal?: number | null
 }
 
 function encodeEmbedding(values: readonly number[]): Uint8Array {
@@ -92,7 +100,16 @@ function rowToRecord(row: MemoryRow): MemoryRecord {
     lastAccessedAt: row.last_accessed_at,
     accessCount: row.access_count,
     estimatedTokens: row.estimated_tokens,
-    metadata: JSON.parse(row.metadata_json) as MemoryRecord['metadata'],
+    metadata: row.content.length === 0 || row.content_hash.startsWith('purged:')
+      ? JSON.parse(row.metadata_json) as MemoryRecord['metadata']
+      : {
+        ...(JSON.parse(row.metadata_json) as MemoryRecord['metadata']),
+        ...(row.source_quote ? { sourceQuote: row.source_quote } : {}),
+        ...(row.source_session_id ? { sourceSessionId: row.source_session_id } : {}),
+        ...(row.source_turn === null || row.source_turn === undefined ? {} : { sourceTurn: row.source_turn }),
+        ...(row.pinned === 1 ? { pinned: true } : {}),
+        ...(row.personal === 0 ? { personal: false } : row.personal === 1 ? { personal: true } : {}),
+      },
   }
 }
 
@@ -227,6 +244,61 @@ export class SqliteMemoryStore implements MemoryStore {
         this.database.exec('COMMIT')
       } catch (error: unknown) { this.database.exec('ROLLBACK'); throw error }
     }
+    this.migrateV5()
+  }
+
+  private migrateV5(): void {
+    const columns = this.database.prepare('PRAGMA table_info(memories)').all() as Array<{ name: string }>
+    const additions: ReadonlyArray<readonly [string, string]> = [
+      ['source_quote', 'TEXT'],
+      ['source_session_id', 'TEXT'],
+      ['source_turn', 'INTEGER'],
+      ['pinned', 'INTEGER NOT NULL DEFAULT 0'],
+      ['personal', 'INTEGER NOT NULL DEFAULT 1'],
+    ]
+    for (const [name, declaration] of additions) {
+      if (!columns.some(column => column.name === name)) this.database.exec(`ALTER TABLE memories ADD COLUMN ${name} ${declaration}`)
+    }
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS continuity_cards (
+        scope_key TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        owner_id TEXT,
+        project_id TEXT,
+        payload_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS consolidation_proposals (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('duplicate', 'pattern', 'conflict')),
+        status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'rejected')),
+        summary TEXT NOT NULL,
+        source_memory_ids_json TEXT NOT NULL,
+        evidence_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        resolved_at INTEGER
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS consolidation_proposals_session_status
+        ON consolidation_proposals(session_id, status, created_at DESC);
+      CREATE TABLE IF NOT EXISTS session_runtime_flags (
+        session_id TEXT PRIMARY KEY,
+        pending_reinjection INTEGER NOT NULL DEFAULT 0,
+        last_compaction_at INTEGER
+      ) STRICT;
+    `)
+    this.database.exec(`
+      UPDATE memories SET
+        source_quote = COALESCE(source_quote, json_extract(metadata_json, '$.sourceQuote'), content),
+        source_session_id = COALESCE(source_session_id, json_extract(metadata_json, '$.sourceSessionId'), session_id),
+        personal = CASE WHEN role = 'tool' THEN 0 ELSE personal END
+      WHERE (source_quote IS NULL OR source_session_id IS NULL OR role = 'tool')
+        AND content_hash NOT LIKE 'purged:%' AND length(content) > 0;
+    `)
+    this.database.prepare(`
+      INSERT INTO schema_meta(key, value) VALUES ('schema_version', '5')
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `).run()
   }
 
   private insertRecord(record: MemoryRecord): boolean {
@@ -235,8 +307,9 @@ export class SqliteMemoryStore implements MemoryStore {
         id, session_id, source_event_seq, role, source_type, content, content_hash,
         embedding, importance, emotion_json, status, supersedes_memory_id,
         superseded_by_memory_id, valid_from, valid_until, revision_reason, revision_source,
-        created_at, last_accessed_at, access_count, estimated_tokens, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        created_at, last_accessed_at, access_count, estimated_tokens, metadata_json,
+        source_quote, source_session_id, source_turn, pinned, personal
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT DO NOTHING
     `).run(
       record.id,
@@ -261,6 +334,11 @@ export class SqliteMemoryStore implements MemoryStore {
       record.accessCount,
       record.estimatedTokens,
       JSON.stringify(record.metadata),
+      typeof record.metadata.sourceQuote === 'string' ? record.metadata.sourceQuote : record.content,
+      typeof record.metadata.sourceSessionId === 'string' ? record.metadata.sourceSessionId : record.sessionId,
+      typeof record.metadata.sourceTurn === 'number' ? record.metadata.sourceTurn : null,
+      record.metadata.pinned === true ? 1 : 0,
+      record.role === 'tool' || record.metadata.personal === false ? 0 : 1,
     )
     return result.changes > 0
   }
@@ -326,6 +404,13 @@ export class SqliteMemoryStore implements MemoryStore {
       this.database.exec('ROLLBACK')
       throw error
     }
+  }
+
+  async getSessionScope(sessionId: string): Promise<MemoryScope | undefined> {
+    this.assertOpen()
+    const row = this.database.prepare('SELECT owner_id, project_id FROM session_scopes WHERE session_id = ?')
+      .get(sessionId) as { owner_id: string; project_id: string } | undefined
+    return row === undefined ? undefined : { ownerId: row.owner_id, projectId: row.project_id }
   }
 
   async bindSessionScope(sessionId: string, scope: MemoryScope): Promise<void> {
@@ -427,7 +512,9 @@ export class SqliteMemoryStore implements MemoryStore {
         if (input.mode === 'purge') {
           this.database.prepare(`
             UPDATE memories SET content = '', content_hash = ?, embedding = X'', emotion_json = NULL,
-              metadata_json = '{}', importance = 0, estimated_tokens = 0 WHERE id = ?
+              metadata_json = '{}', importance = 0, estimated_tokens = 0,
+              source_quote = NULL, source_session_id = NULL, source_turn = NULL, pinned = 0, personal = 0
+              WHERE id = ?
           `).run(`purged:${id}`, id)
         }
       }
@@ -448,7 +535,8 @@ export class SqliteMemoryStore implements MemoryStore {
       SELECT id, session_id, source_event_seq, role, source_type, content,
         content_hash, embedding, importance, emotion_json, status, supersedes_memory_id,
         superseded_by_memory_id, valid_from, valid_until, revision_reason, revision_source,
-        created_at, last_accessed_at, access_count, estimated_tokens, metadata_json
+        created_at, last_accessed_at, access_count, estimated_tokens, metadata_json,
+        source_quote, source_session_id, source_turn, pinned, personal
       FROM memories
       WHERE session_id = ?
         ${quarantine}
@@ -628,6 +716,165 @@ export class SqliteMemoryStore implements MemoryStore {
       LIMIT ?
     `).all(sessionId, Math.max(0, Math.floor(limit))) as unknown as Array<{ payload_json: string }>
     return rows.map(row => JSON.parse(row.payload_json) as RetrievalTrace)
+  }
+
+  async getContinuityCard(scopeKey: string): Promise<ContinuityCard | undefined> {
+    this.assertOpen()
+    const row = this.database.prepare('SELECT payload_json FROM continuity_cards WHERE scope_key = ?')
+      .get(scopeKey) as { payload_json: string } | undefined
+    return row === undefined ? undefined : JSON.parse(row.payload_json) as ContinuityCard
+  }
+
+  async putContinuityCard(card: ContinuityCard): Promise<void> {
+    this.assertOpen()
+    this.database.prepare(`
+      INSERT INTO continuity_cards(scope_key, session_id, owner_id, project_id, payload_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(scope_key) DO UPDATE SET
+        session_id = excluded.session_id,
+        owner_id = excluded.owner_id,
+        project_id = excluded.project_id,
+        payload_json = excluded.payload_json,
+        updated_at = excluded.updated_at
+    `).run(card.scopeKey, card.sessionId, card.ownerId ?? null, card.projectId ?? null, JSON.stringify(card), card.updatedAt)
+  }
+
+  async listContinuityCards(sessionId: string): Promise<readonly ContinuityCard[]> {
+    this.assertOpen()
+    const scope = await this.getSessionScope(sessionId)
+    const keys = [`session:${JSON.stringify(sessionId)}`]
+    if (scope !== undefined) keys.push(`project:${JSON.stringify([scope.ownerId, scope.projectId])}`)
+    const cards: ContinuityCard[] = []
+    for (const key of keys) {
+      const card = await this.getContinuityCard(key)
+      if (card !== undefined) cards.push(card)
+    }
+    return cards
+  }
+
+  async markCompaction(sessionId: string, at: number): Promise<void> {
+    this.assertOpen()
+    this.database.prepare(`
+      INSERT INTO session_runtime_flags(session_id, pending_reinjection, last_compaction_at)
+      VALUES (?, 1, ?)
+      ON CONFLICT(session_id) DO UPDATE SET pending_reinjection = 1, last_compaction_at = excluded.last_compaction_at
+    `).run(sessionId, at)
+  }
+
+  async consumeCompactionReinjection(sessionId: string): Promise<boolean> {
+    this.assertOpen()
+    const row = this.database.prepare('SELECT pending_reinjection FROM session_runtime_flags WHERE session_id = ?')
+      .get(sessionId) as { pending_reinjection: number } | undefined
+    if (row?.pending_reinjection !== 1) return false
+    this.database.prepare('UPDATE session_runtime_flags SET pending_reinjection = 0 WHERE session_id = ?').run(sessionId)
+    return true
+  }
+
+  async listPinnedMemories(sessionId: string, limit: number, scope: 'session' | 'project' = 'session'): Promise<readonly MemoryRecord[]> {
+    const records = scope === 'project'
+      ? await this.listByScope(sessionId, Math.max(limit * 4, limit), { includeInactive: false })
+      : await this.listBySession(sessionId, Math.max(limit * 4, limit))
+    return records.filter(record => record.role !== 'tool' && record.metadata.personal !== false
+      && (record.metadata.pinned === true
+        || /(?:必须|不要|禁止|记住|must|never|constraint|remember)/iu.test(record.content)))
+      .slice(0, Math.max(0, limit))
+  }
+
+  async putConsolidationProposal(proposal: ConsolidationProposal): Promise<boolean> {
+    this.assertOpen()
+    const result = this.database.prepare(`
+      INSERT INTO consolidation_proposals(
+        id, session_id, kind, status, summary, source_memory_ids_json, evidence_json, created_at, resolved_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO NOTHING
+    `).run(
+      proposal.id, proposal.sessionId, proposal.kind, proposal.status, proposal.summary,
+      JSON.stringify(proposal.sourceMemoryIds), JSON.stringify(proposal.evidence),
+      proposal.createdAt, proposal.resolvedAt ?? null,
+    )
+    return result.changes > 0
+  }
+
+  async listConsolidationProposals(
+    sessionId: string,
+    status?: ConsolidationStatus,
+  ): Promise<readonly ConsolidationProposal[]> {
+    this.assertOpen()
+    const rows = (status === undefined
+      ? this.database.prepare(`
+          SELECT * FROM consolidation_proposals WHERE session_id = ? ORDER BY created_at DESC
+        `).all(sessionId)
+      : this.database.prepare(`
+          SELECT * FROM consolidation_proposals WHERE session_id = ? AND status = ? ORDER BY created_at DESC
+        `).all(sessionId, status)) as Array<{
+          id: string
+          session_id: string
+          kind: ConsolidationProposal['kind']
+          status: ConsolidationStatus
+          summary: string
+          source_memory_ids_json: string
+          evidence_json: string
+          created_at: number
+          resolved_at: number | null
+        }>
+    return rows.map(row => ({
+      id: row.id,
+      sessionId: row.session_id,
+      kind: row.kind,
+      status: row.status,
+      summary: row.summary,
+      sourceMemoryIds: JSON.parse(row.source_memory_ids_json) as string[],
+      evidence: JSON.parse(row.evidence_json) as string[],
+      createdAt: row.created_at,
+      ...(row.resolved_at === null ? {} : { resolvedAt: row.resolved_at }),
+    }))
+  }
+
+  async resolveConsolidationProposal(
+    id: string,
+    status: Exclude<ConsolidationStatus, 'pending'>,
+    at: number,
+  ): Promise<boolean> {
+    this.assertOpen()
+    const result = this.database.prepare(`
+      UPDATE consolidation_proposals SET status = ?, resolved_at = ? WHERE id = ? AND status = 'pending'
+    `).run(status, at, id)
+    return result.changes > 0
+  }
+
+  async listGraphEdges(sessionId: string, limit: number, scope: 'session' | 'project' = 'session'): Promise<readonly AssociationEdge[]> {
+    this.assertOpen()
+    const rows = this.database.prepare(`
+      SELECT session_id, source_memory_id, target_memory_id, weight,
+        coactivation_count, created_at, updated_at
+      FROM memory_associations
+      WHERE session_id = ?
+      ORDER BY weight DESC, updated_at DESC
+      LIMIT ?
+    `).all(this.graphKey(sessionId, scope), Math.max(0, Math.floor(limit))) as unknown as Array<{
+      session_id: string
+      source_memory_id: string
+      target_memory_id: string
+      weight: number
+      coactivation_count: number
+      created_at: number
+      updated_at: number
+    }>
+    return rows.map(row => ({
+      sessionId,
+      sourceMemoryId: row.source_memory_id,
+      targetMemoryId: row.target_memory_id,
+      weight: row.weight,
+      coActivationCount: row.coactivation_count,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }))
+  }
+
+  async schemaVersion(): Promise<number> {
+    this.assertOpen()
+    const row = this.database.prepare("SELECT value FROM schema_meta WHERE key = 'schema_version'").get() as { value: string } | undefined
+    return Number(row?.value ?? 0)
   }
 
   async stats(): Promise<StoreStats> {
