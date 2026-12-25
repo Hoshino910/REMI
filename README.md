@@ -4,6 +4,8 @@
 
 The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** Offline tests do not establish live DSH compatibility or production cost savings. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
 
+The current unreleased upgrade also adds a BILM-style continuity card, optional KadaneDial segment selection, post-compaction re-injection, quote provenance, reviewable consolidation proposals, offline CJK hybrid retrieval, and a local read-only inspector. Schema v5 migrates existing v4 databases additively.
+
 > Adaptive Memory for AI · DeepSeek Harness plugin · v0.3.0-alpha.1 development
 
 [English](README.md) | [简体中文](README.zh-CN.md)
@@ -346,8 +348,8 @@ The headless smoke test used a deterministic local provider to verify lifecycle 
 
 - No automatic backfill for sessions created before the plugin was installed.
 - No default cross-session retrieval scope.
-- Hashed embeddings are placeholders with limited cross-language and synonym recall.
-- Explicit sibling-entity isolation is currently strongest for ASCII identifier-like terms; CJK-only entity separation still depends mainly on lexical evidence.
+- Default retrieval uses an offline CJK-aware hybrid embedding plus lexical/character n-grams. Optional OpenAI-compatible embeddings require a runtime API key and fall back offline; they are not a trained REMI model.
+- Explicit sibling-entity isolation is currently strongest for ASCII identifier-like terms; CJK entity recall is improved by character n-grams, but it is still not a full named-entity model.
 - Current-truth matching is limited to explicit deterministic forms and exact subject/value evidence; there is no model-based resolver or merge UI; explicit-ID deletion is available through the local manager.
 - Current-truth has one clean-database live validation run, including native compaction, crash recovery, and an app-controlled Desktop restart. This remains a bounded English protocol, not a broad multilingual or long-duration evaluation.
 - Hebbian edges express retrieval co-occurrence, not truth or causality.

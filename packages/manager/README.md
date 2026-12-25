@@ -1,6 +1,6 @@
 # Local REMI management
 
-`MemoryManager` is a reusable service over the same SQLite/runtime implementation as the DSH plugin. It provides explicit-ID write/revision/forget, inspect/export, read-only recall previews and deterministic consolidation proposals. It is not a separate memory system or hosted web service.
+`MemoryManager` is a reusable service over the same SQLite/runtime implementation as the DSH plugin. It provides explicit-ID write/revision/forget, inspect/export, read-only recall previews, continuity-card/graph inspection, and reviewable consolidation proposals. It is not a separate memory system or hosted web service.
 
 Build once at the repository root, then in PowerShell:
 
@@ -37,11 +37,32 @@ Request examples (one per invocation):
 {"operation":"consolidation-preview","sessionId":"example-session"}
 ```
 ```json
+{"operation":"card","sessionId":"example-session"}
+```
+```json
+{"operation":"inspect","sessionId":"example-session"}
+```
+```json
+{"operation":"consolidate","sessionId":"example-session"}
+```
+```json
+{"operation":"approve-proposal","sessionId":"example-session","proposalId":"COPY_REAL_ID"}
+```
+```json
 {"operation":"export","sessionId":"example-session","includeInactive":true,"limit":10000}
 ```
 
 `exclude` retains a quarantined record; `delete` creates a lifecycle tombstone; `purge` also clears the stored row's text/embedding/affect/metadata. All three remove incident Hebbian edges and block exact normalized-content re-ingestion. Revision chains are included by default, including explicitly bound sessions in the same project. Invalid targets roll back the entire batch. `purge` is logical scrubbing, not physical secure erasure of SQLite free pages, WAL, host logs, exports, backups or provider history. Stable non-cryptographic content fingerprints remain for replay suppression.
 
-Recall previews do not touch access counters, insert traces or reinforce the graph. Consolidation only proposes exact normalized duplicates for review. It does not claim LLM semantic consolidation. Exports contain raw memory text and are capped; check `mayBeTruncated` before treating an export as complete. No import/restore command is implemented yet.
+Recall previews do not touch access counters, insert traces or reinforce the graph. Consolidation proposes duplicates, recurring patterns and conflicting facts for review. Approving a proposal writes a new semantic record and leaves the original episodic memories intact. Rejecting a proposal only updates its review status.
+
+Read-only inspector:
+
+```powershell
+node packages/manager/dist/cli.js inspect --db C:/remi-validation/demo.sqlite --session example-session --html C:/remi-validation/inspector.html
+node packages/manager/dist/cli.js serve --db C:/remi-validation/demo.sqlite --session example-session --port 8765
+```
+
+The HTML inspector binds to `127.0.0.1` and does not mutate memory. Exports contain raw memory text and are capped; check `mayBeTruncated` before treating an export as complete. No import/restore command is implemented yet.
 
 The local manager is a trusted operator interface; scope bindings are isolation metadata, not multi-user authentication. No HTTP listener or model-accessible delete tool is registered. A native DSH management page can reuse this service after compatibility testing.

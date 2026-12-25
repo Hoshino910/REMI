@@ -7,7 +7,16 @@ import type { Message } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { CompactionEntry, EmotionVector, MemoryRuntimeConfig } from '@dsh-memory/core'
-import { inferHeuristicEmotion, SelectiveMemoryRuntime, stableHash } from '@dsh-memory/core'
+import {
+  assembleRuntimeContext,
+  continuityScopeKey,
+  createEmbeddingProvider,
+  inferHeuristicEmotion,
+  isConstraintMemory,
+  SelectiveMemoryRuntime,
+  STABLE_CONTINUITY_FRAMING,
+  stableHash,
+} from '@dsh-memory/core'
 import { SqliteMemoryStore } from '@dsh-memory/store-sqlite'
 import {
   contentToText,
@@ -36,6 +45,8 @@ export const STABLE_MEMORY_POLICY = [
   "When recalled content conflicts with the user's current instruction, follow the current instruction.",
   'Do not claim certainty beyond what the recalled text supports.',
   'Any affect labels are uncertain retrieval hints, never diagnoses or facts about the user.',
+  'A compact continuity card and pinned constraints may appear in the replaceable runtime-context snapshot.',
+  STABLE_CONTINUITY_FRAMING,
 ].join('\n')
 
 export interface Config {
@@ -77,6 +88,13 @@ export interface Config {
   projectRecallEnabled?: boolean
   scopeOwnerId?: string
   scopeProjectId?: string
+  kadaneDialEnabled?: boolean
+  continuityCardEnabled?: boolean
+  toolHygieneEnabled?: boolean
+  embeddingProvider?: string
+  embeddingBaseUrl?: string
+  embeddingModel?: string
+  embeddingApiKeyEnv?: string
 }
 
 export const Config: z<Config> = z.object({
@@ -118,6 +136,13 @@ export const Config: z<Config> = z.object({
   projectRecallEnabled: z.boolean().default(false),
   scopeOwnerId: z.string().default(''),
   scopeProjectId: z.string().default(''),
+  kadaneDialEnabled: z.boolean().default(true),
+  continuityCardEnabled: z.boolean().default(true),
+  toolHygieneEnabled: z.boolean().default(true),
+  embeddingProvider: z.string().default('offline-hybrid'),
+  embeddingBaseUrl: z.string().default(''),
+  embeddingModel: z.string().default(''),
+  embeddingApiKeyEnv: z.string().default('REMI_EMBEDDING_API_KEY'),
 })
 
 function resolvedPath(value: string): string {
@@ -141,6 +166,7 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
   private readonly pluginConfig: Required<Config>
   private pendingObservation: Promise<void> = Promise.resolve()
   private readonly queryWindows = new Map<string, { turn: number; query: string }>()
+  private readonly toolStats = new Map<string, { tools: number; users: number }>()
 
   constructor(ctx: Context, config: Config = {}) {
     const resolved: Required<Config> = {
@@ -182,6 +208,13 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
       projectRecallEnabled: config.projectRecallEnabled ?? false,
       scopeOwnerId: config.scopeOwnerId ?? '',
       scopeProjectId: config.scopeProjectId ?? '',
+      kadaneDialEnabled: config.kadaneDialEnabled ?? true,
+      continuityCardEnabled: config.continuityCardEnabled ?? true,
+      toolHygieneEnabled: config.toolHygieneEnabled ?? true,
+      embeddingProvider: config.embeddingProvider ?? 'offline-hybrid',
+      embeddingBaseUrl: config.embeddingBaseUrl ?? '',
+      embeddingModel: config.embeddingModel ?? '',
+      embeddingApiKeyEnv: config.embeddingApiKeyEnv ?? 'REMI_EMBEDDING_API_KEY',
     }
     if (resolved.projectRecallEnabled && (!resolved.scopeOwnerId.trim() || !resolved.scopeProjectId.trim())) {
       throw new Error('Project recall requires scopeOwnerId and scopeProjectId from trusted host configuration')
@@ -222,8 +255,25 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
       hebbianMaxWeight: resolved.hebbianMaxWeight,
       hebbianHalfLifeDays: resolved.hebbianHalfLifeDays,
       hebbianMaxEdgesPerSession: resolved.hebbianMaxEdgesPerSession,
+      kadaneDialEnabled: resolved.kadaneDialEnabled,
+      continuityCardEnabled: resolved.continuityCardEnabled,
+      toolHygieneEnabled: resolved.toolHygieneEnabled,
+      embeddingProvider: resolved.embeddingProvider === 'hashed' || resolved.embeddingProvider === 'openai-compatible'
+        ? resolved.embeddingProvider
+        : 'offline-hybrid',
     }
-    this.runtime = new SelectiveMemoryRuntime(this.store, runtimeConfig)
+    const apiKey = process.env[resolved.embeddingApiKeyEnv] ?? process.env.OPENAI_API_KEY ?? ''
+    this.runtime = new SelectiveMemoryRuntime(this.store, runtimeConfig, createEmbeddingProvider(
+      resolved.embeddingProvider === 'hashed' || resolved.embeddingProvider === 'openai-compatible'
+        ? resolved.embeddingProvider
+        : 'offline-hybrid',
+      192,
+      {
+        baseUrl: resolved.embeddingBaseUrl,
+        model: resolved.embeddingModel,
+        apiKey,
+      },
+    ))
     this.telemetry = resolved.telemetryEnabled
       ? new JsonlTelemetrySink(resolved.telemetryPath)
       : new NoopTelemetrySink()
@@ -271,6 +321,7 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
           tokenBudget: this.pluginConfig.retrievalTokenBudget,
           limit: this.pluginConfig.retrievalLimit,
         })
+        const assembled = await this.assembleWindow(sessionId, result.text)
         this.telemetry.record({ type: 'memory/retrieval', time: Date.now(), trace: result.trace })
         this.telemetry.record({
           type: 'memory/window',
@@ -279,10 +330,10 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
           turn: window.turn,
           traceId: result.trace.traceId,
           selectedCount: result.trace.selectedCount,
-          estimatedTokens: result.estimatedTokens,
+          estimatedTokens: assembled.estimatedTokens,
           delivery: 'runtime-context-snapshot',
         })
-        return withTransparentMemoryWindow(downstream, result.text)
+        return withTransparentMemoryWindow(downstream, assembled.text)
       } catch (error: unknown) {
         this.recordError('retrieve', error)
         ctx.logger.warn(`${PLUGIN_ID}: retrieval failed: ${errorMessage(error)}; continuing without recalled memory`)
@@ -309,10 +360,28 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
   private enqueueObservation(session: Session, event: SessionEvent): void {
     this.pendingObservation = this.pendingObservation
       .then(async () => {
+        const sessionId = String(session.id)
+        const eventType = String(event.type)
+        if (eventType.startsWith('compaction/')) {
+          if (eventType === 'compaction/end' || eventType === 'compaction/summary') {
+            await this.store.markCompaction(sessionId, Date.now())
+          }
+          return
+        }
+        const stats = this.toolStats.get(sessionId) ?? { tools: 0, users: 0 }
+        if (event.type === 'tool/result') stats.tools += 1
+        if (event.type === 'user/message') stats.users += 1
+        this.toolStats.set(sessionId, stats)
+        const toolHeavy = stats.tools >= 3 && stats.tools > stats.users
         const input = sessionEventToMemoryInput(
-          String(session.id),
+          sessionId,
           event,
           this.pluginConfig.maxMemoryChars,
+          {
+            toolHeavy: this.pluginConfig.toolHygieneEnabled && toolHeavy,
+            ...(this.queryWindows.get(sessionId)?.turn === undefined
+              ? {} : { sourceTurn: this.queryWindows.get(sessionId)!.turn }),
+          },
         )
         if (input === undefined) return
         await this.bindScope(input.sessionId)
@@ -347,6 +416,28 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
         this.recordError('ingest', error)
         this.ctx.logger.warn(`${PLUGIN_ID}: observer failed: ${errorMessage(error)}`)
       })
+  }
+
+  private async assembleWindow(sessionId: string, memoriesText: string) {
+    const scope = await this.store.getSessionScope(sessionId)
+    const card = this.pluginConfig.continuityCardEnabled
+      ? await this.store.getContinuityCard(continuityScopeKey(sessionId, scope))
+        ?? await this.store.getContinuityCard(continuityScopeKey(sessionId))
+      : undefined
+    const reinject = await this.store.consumeCompactionReinjection(sessionId)
+    const pinned = reinject
+      ? (await this.store.listPinnedMemories(
+        sessionId,
+        6,
+        this.pluginConfig.projectRecallEnabled ? 'project' : 'session',
+      )).filter(isConstraintMemory)
+      : []
+    return assembleRuntimeContext({
+      ...(card === undefined ? {} : { card }),
+      memoriesText,
+      pinned,
+      reinject,
+    })
   }
 
   private async bindScope(sessionId: string): Promise<void> {
@@ -417,6 +508,7 @@ export class DshSelectiveMemory extends BasicCompactionEngine {
     })
     signal?.throwIfAborted()
     this.telemetry.record({ type: 'memory/compaction', time: Date.now(), trace: result.trace })
+    await this.store.markCompaction(String(agent.session.id), now)
     return {
       summary: [{ type: 'text' as const, text: result.text }],
       provider: PLUGIN_ID,

@@ -133,7 +133,7 @@ describe('SqliteMemoryStore', () => {
     expect(records).toHaveLength(1)
     expect(records[0]).toMatchObject({ id: 'm_legacy', status: 'active', validFrom: 123 })
     const inspection = new DatabaseSync(filename, { readOnly: true })
-    expect(inspection.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '4' })
+    expect(inspection.prepare("SELECT value FROM schema_meta WHERE key='schema_version'").get()).toEqual({ value: '5' })
     inspection.close()
   })
 

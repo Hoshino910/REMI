@@ -12,8 +12,20 @@ export function scoreFields(answer, expected, target) {
     if (named !== undefined && canonical(named) !== project) json = undefined
   } catch { json = undefined }
   return Object.entries(expected).map(([key, value]) => {
-    const values = json && typeof json === 'object' && !Array.isArray(json)
-      ? (aliases[key] ?? [key]).filter(alias => Object.hasOwn(json, alias)).map(alias => json[alias]) : []
-    return { key, expected: value, correct: Boolean(values.length && values.every(actual => actual !== null && canonical(actual) === canonical(value))) }
+    const object = json && typeof json === 'object' && !Array.isArray(json) ? json : undefined
+    const named = object
+      ? (aliases[key] ?? [key]).filter(alias => Object.hasOwn(object, alias)).map(alias => object[alias]) : []
+    const namedCorrect = Boolean(named.length && named.every(actual => actual !== null && canonical(actual) === canonical(value)))
+    if (namedCorrect) return { key, expected: value, correct: true, match: 'key' }
+    if (named.length > 0) return { key, expected: value, correct: false, match: 'key' }
+    // Value-based fallback: accept a unique expected value even when the model used an unforeseen key name.
+    const valueHits = object
+      ? Object.values(object).filter(actual => actual !== null && typeof actual !== 'object' && canonical(actual) === canonical(value))
+      : []
+    const conflicting = object
+      ? Object.values(object).some(actual => actual !== null && typeof actual !== 'object' && canonical(actual) !== canonical(value)
+        && Object.values(expected).every(expectedValue => canonical(actual) !== canonical(expectedValue)))
+      : false
+    return { key, expected: value, correct: valueHits.length === 1 && !conflicting, match: valueHits.length === 1 ? 'value' : 'none' }
   })
 }
