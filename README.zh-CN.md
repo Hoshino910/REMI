@@ -2,7 +2,7 @@
 
 ## 整体框架增量（未发布）
 
-当前开发版本增加显式项目作用域、跨 session Hebbian 图、事实删除/正文清理、本地管理服务，以及匹配 baseline 与核心消融验证框架。**Hebbian 和 affect 在完整模式中继续默认开启；关闭仅用于独立对照实验。** 新代码的离线测试不代表已完成用户本机 DSH 或真实成本验证。
+当前开发版本增加显式项目作用域、跨 session Hebbian 图、事实删除/正文清理、本地管理服务，以及匹配 baseline 与核心消融验证框架。**Hebbian 和 affect 在完整模式中继续默认开启；关闭仅用于独立对照实验。** 2026-12-25 已完成一轮干净库真实长对话，见 [长对话验证说明](docs/LONG_CONTEXT_2026-12-25.zh-CN.md)。匹配 baseline 的真实成本验证仍未完成。
 
 - [整体框架与本地运行](docs/FRAMEWORK_V0.4.zh-CN.md)
 - [当前 main 审计与三大验证缺口](docs/AUDIT_2026-10-22.zh-CN.md)
@@ -37,6 +37,8 @@ REMI 不是独立 Web 应用，不替换 Harness Agent Loop，也不训练或微
 - 可选识别范围严格受限的中英文明确更正，并以单个 SQLite 事务把唯一匹配的旧事实标记为 superseded。当前事实查询排除旧版本，明确的历史查询可包含旧版本。
 
 ### 检索排序配置
+
+记忆分三步。写入时，`session/event` 把用户、助手和工具文本存进 SQLite，插件注入和技能目录不入库。分类在读取时进行：`contentKind()` 把记录分成 statement、question、acknowledgement、conditional，不改原文。读取时，当前问题触发检索，窗口卫生排除确认语、当前问句和低相关记录，再按 token 预算注入一个记忆窗口。
 
 `contentAwareRetrievalEnabled` 默认 `true`；设为 `false` 可运行原 `raw-v0.2` 排序消融。`windowHygieneEnabled` 同样默认 `true`；只关闭该项即可运行不含新窗口准入规则的 `content-aware-v1` 消融。`minLexicalCoverage` 默认 `0.15`，防止仅凭 recency、importance、affect 或哈希碰撞召回无关记录。问题和确认回复仍保留在 SQLite 与 trace 中供审计，但不会进入 `window-hygiene-v2` 模型窗口或 Hebbian 强化。分类是中英文启发式，不等于验证事实真伪。
 
@@ -343,8 +345,9 @@ pnpm benchmark
 - 在 3 个用例的确定性 benchmark fixture 中，窗口卫生层与 `no_window_hygiene` 相比，hit rate 均为 1.0，mean selected memories 从 2 降到 1，mean estimated retrieval tokens 从 89 降到 74。该小样本只验证机制，不证明模型回答质量或生产成本收益。
 - DSH Desktop 2.0.6 的在线透明窗口测试确认：包装 ACK 为 `low-utility`，相邻实体为 `focus-mismatch`，明确的未来回溯使用 `utilityFactor = 1`，两条带不同指令包装的重复事实分别得到一条 `selected` 和一条 `redundant`。
 - 96 轮真实长对话测试在 DSH 原生压缩前后都成功回溯两条早期事实；压缩后请求使用 11.6K 模型输入 token，压缩前为 172K，同时 REMI 从 200 个候选中精确选中 2 条事实，估算注入 132 tokens。
+- 2026-12-25 在 DSH `0.1.5-rc.2` 上完成另一轮干净库 96 轮长对话：228 条记忆入库，确认语未进入窗口；压缩后 held-out 原文已离开 active surface，REMI 仍选中对应原文。冻结评分在补字段别名之前为压缩前 3/8、压缩后 3/8。详见 [2026-12-25 验证说明](docs/LONG_CONTEXT_2026-12-25.zh-CN.md)。
 
-Headless smoke test 使用本地确定性 provider 验证生命周期和 `ctx.llm.stream()` 接口；隔离 current-truth、透明窗口与长对话测试使用 DSH 当前配置的真实模型链路。Provider 重试只计为 provider 行，SQLite 生命周期状态和 REMI telemetry 单独核验。证据边界见 [current-truth 验证说明](docs/V0.3_CURRENT_TRUTH_TEST.md)、[窗口卫生验证说明](docs/V0.3_WINDOW_HYGIENE_TEST.md)和[长对话验证说明](docs/V0.3_LONG_CONTEXT_TEST.md)。
+Headless smoke test 使用本地确定性 provider 验证生命周期和 `ctx.llm.stream()` 接口；隔离 current-truth、透明窗口与长对话测试使用 DSH 当前配置的真实模型链路。Provider 重试只计为 provider 行，SQLite 生命周期状态和 REMI telemetry 单独核验。证据边界见 [current-truth 验证说明](docs/V0.3_CURRENT_TRUTH_TEST.md)、[窗口卫生验证说明](docs/V0.3_WINDOW_HYGIENE_TEST.md)、[长对话验证说明](docs/V0.3_LONG_CONTEXT_TEST.md)和 [2026-12-25 长对话验证说明](docs/LONG_CONTEXT_2026-12-25.zh-CN.md)。
 
 ## 已知限制
 

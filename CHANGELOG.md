@@ -7,7 +7,10 @@
 - Add local MemoryManager/CLI for explicit-ID management and read-only recall/consolidation previews.
 - Add frozen paired validation, independent DSH usage observation, strict answer scoring, cache-aware pricing and seed-cluster confidence intervals.
 - Add pure Hebbian/affect ablations without redistributing other scoring coefficients; strengthen transparent-window clearing and compaction budget tests.
-- Add offline Windows/Linux CI configuration, local DSH protocols and an evidence-based main audit. Live integration and provider cost results remain pending.
+- Add offline Windows/Linux CI configuration, local DSH protocols and an evidence-based main audit. Provider cost results remain pending.
+- Update the long-dialogue and paired-validation drivers so `commands/execute` sends `submittedAttachments` instead of the rejected `images` field.
+- Read provider usage from `assistant/message` events and report Content tokens as output minus reasoning. Accept the v3 long-dialogue recall field names that follow the query wording.
+- Record one clean-store 96-round live run on DSH `0.1.5-rc.2`: memories were stored, acknowledgements stayed out of the window, and held-out facts were recalled after native compaction. See [docs/LONG_CONTEXT_2026-12-25.zh-CN.md](docs/LONG_CONTEXT_2026-12-25.zh-CN.md). This is not a matched cost or no-plugin result.
 
 ## v0.3.0-alpha.1 - 2026-09-28
 
