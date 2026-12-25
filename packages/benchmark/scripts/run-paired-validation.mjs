@@ -119,7 +119,7 @@ try {
     if (streamFailure) throw new Error(streamFailure)
     if (step.kind === 'compact') {
       if (variant === 'no_plugin') { progress.controls.push({ stepId: step.id, skipped: 'raw-history baseline' }); save(); continue }
-      const result = await rpc('commands/execute', { agentId: sessionId, line: '/compact', images: [] }, 180000)
+      const result = await rpc('commands/execute', { agentId: sessionId, line: '/compact', submittedAttachments: [] }, 180000)
       progress.controls.push({ stepId: step.id, result })
       if (result?.result?.kind !== 'success') throw new Error('Compaction command did not succeed')
       save(); continue

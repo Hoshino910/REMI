@@ -139,7 +139,7 @@ try {
   for(const message of messages) {
     if(dead)throw new Error('Event stream unavailable')
     if(message.stage==='control') {
-      const result=await rpc('commands/execute',{agentId:sessionId,line:'/compact',images:[]})
+      const result=await rpc('commands/execute',{agentId:sessionId,line:'/compact',submittedAttachments:[]})
       report.commands.push({index:message.index,result})
       save()
       console.log(`COMPACT ${JSON.stringify(result)}`)

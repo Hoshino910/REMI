@@ -2,7 +2,7 @@
 
 ## Unreleased framework
 
-The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** Offline tests do not establish live DSH compatibility or production cost savings. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
+The unreleased framework adds explicit project scopes, cross-session Hebbian graphs, lifecycle deletion/scrubbing, a shared local manager and paired baseline/ablation validation. **Hebbian and affect remain enabled in full mode; disabling them is an experimental control only.** One clean-store live long-context run on 2026-12-25 is recorded in [the validation note](docs/LONG_CONTEXT_2026-12-25.zh-CN.md). Matched baseline cost measurement is still pending. See the [framework guide](docs/FRAMEWORK_V0.4.zh-CN.md), [evidence audit](docs/AUDIT_2026-10-22.zh-CN.md), and [reference review](docs/REFERENCE_REVIEW_2026-10-22.zh-CN.md).
 
 > Adaptive Memory for AI · DeepSeek Harness plugin · v0.3.0-alpha.1 development
 
@@ -33,6 +33,8 @@ See [CHANGELOG.md](CHANGELOG.md) for release changes. v0.2.1 evidence remains in
 - Optionally recognizes narrow, explicit Chinese/English correction forms and atomically marks one uniquely matched active fact as superseded. Current queries exclude old versions; explicit history queries may include them.
 
 ### Retrieval ranking controls
+
+Memory moves through three steps. On write, `session/event` stores user, assistant, and tool text in SQLite; plugin injections and skill catalogs are not stored. Classification happens at read time: `contentKind()` labels a record as statement, question, acknowledgement, or conditional without rewriting the stored text. On read, the current query triggers retrieval, window hygiene drops acknowledgements, the current question, and low-relevance records, and one budgeted memory window is injected.
 
 `contentAwareRetrievalEnabled` defaults to `true`; set it to `false` for the original `raw-v0.2` scoring ablation. `windowHygieneEnabled` also defaults to `true`; disable only this option for the `content-aware-v1` ablation without the new window admission rules. `minLexicalCoverage` defaults to `0.15` and prevents recency, importance, affect or hash collisions alone from admitting unrelated candidates. Questions and acknowledgements remain in SQLite and traces for audit, but do not enter a `window-hygiene-v2` model window or Hebbian reinforcement. Classification is a bilingual heuristic, not verification that a claim is true.
 
@@ -339,8 +341,9 @@ Current verification results:
 - in the three-case deterministic benchmark fixture, window hygiene kept hit rate at 1.0 while reducing mean selected memories from 2 to 1 and mean estimated retrieval tokens from 89 to 74 versus `no_window_hygiene`. This fixture verifies mechanics, not model-answer quality or production cost savings.
 - a live DSH Desktop 2.0.6 transparent-window run confirmed wrapped acknowledgements as `low-utility`, sibling entities as `focus-mismatch`, explicit future recall with `utilityFactor = 1`, and instruction-wrapped duplicate facts as one `selected` plus one `redundant` candidate.
 - a 96-round live long-context run recalled both early facts before and after native DSH compaction; the post-compaction request used 11.6K model-input tokens instead of 172K before compaction, while REMI selected exactly 2 facts from 200 candidates and injected an estimated 132 tokens.
+- a separate clean-store 96-round run on 2026-12-25 against DSH `0.1.5-rc.2` stored 228 memories, kept acknowledgements out of the window, and recalled held-out facts after those source statements had left the active surface. The scorer frozen before the run reported 3/8 fields before compaction and 3/8 after. See [the 2026-12-25 validation note](docs/LONG_CONTEXT_2026-12-25.zh-CN.md).
 
-The headless smoke test used a deterministic local provider to verify lifecycle integration and `ctx.llm.stream()`. The isolated current-truth, transparent-window, and long-context runs used the configured live DSH model path. Provider retries were counted as provider behavior; SQLite lifecycle state and REMI telemetry were checked independently. See the [current-truth validation note](docs/V0.3_CURRENT_TRUTH_TEST.md), [window-hygiene validation note](docs/V0.3_WINDOW_HYGIENE_TEST.md), and [long-context validation note](docs/V0.3_LONG_CONTEXT_TEST.md) for the exact evidence boundaries.
+The headless smoke test used a deterministic local provider to verify lifecycle integration and `ctx.llm.stream()`. The isolated current-truth, transparent-window, and long-context runs used the configured live DSH model path. Provider retries were counted as provider behavior; SQLite lifecycle state and REMI telemetry were checked independently. See the [current-truth validation note](docs/V0.3_CURRENT_TRUTH_TEST.md), [window-hygiene validation note](docs/V0.3_WINDOW_HYGIENE_TEST.md), [long-context validation note](docs/V0.3_LONG_CONTEXT_TEST.md), and [2026-12-25 long-context validation note](docs/LONG_CONTEXT_2026-12-25.zh-CN.md) for the exact evidence boundaries.
 
 ## Known limitations
 

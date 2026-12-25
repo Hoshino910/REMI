@@ -24,6 +24,10 @@ Both observer and summarizer exclude plugin/context/catalog provenance. The SQLi
 
 A clean official `compact` checkpoint carrying `compactionId` may enter a later summarization pass, but is never indexed as a new memory. Historical checkpoints containing runtime-memory windows are excluded.
 
+### 2026-12-25 CLI host check
+
+A local `@deepseek-ai/dsh@0.1.5-rc.2` web host accepted the file-loaded plugin and completed one native `/compact`. That host's `commands/execute` RPC requires `submittedAttachments`; a payload that still sends `images` is rejected. The long-dialogue and paired-validation drivers now send an empty `submittedAttachments` list. This check covers the recorded CLI host only.
+
 ## Confirmed contracts
 
 | Capability | Current contract | Adapter use |
